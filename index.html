@@ -19,6 +19,11 @@
     window.navigator.standalone === true;
   // Desde el ícono: la app se muestra dentro de esta página, así arriba no
   // aparece script.google.com. Si en 15 s no avisa que abrió, se ofrece abrirla aparte.
+  // En iPhone/iPad, Safari no deja usar la sesión de Google dentro de otra
+  // página (sale error), así que allí se abre la app directamente.
+  var esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (desdeInicio && esIOS) { location.replace(APP); desdeInicio = false; }
   if (desdeInicio) document.documentElement.className = 'con-app';
   function mostrarApp() {
     var marco = document.getElementById('marco');
