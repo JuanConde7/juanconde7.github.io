@@ -12,22 +12,33 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icono-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script>
-  // Página pública con el ícono. Solo abre la app; no guarda ni envía datos.
+  // Página pública con el ícono. Abre la app y, si la persona quiere, activa los
+  // avisos de este celular. No guarda datos de la persona.
   var APP = 'https://script.google.com/macros/s/AKfycbyJTHTa3-PAO8x0OFgg-4j0DgmK2j2K3ew1xGu67CtnMOoj0DmDFe8oL5O_aDQnEXcu6Q/exec';
-  var desdeInicio = /[?&]abrir=1/.test(location.search) ||
+  // Clave pública de los avisos (la privada está solo en Google, en la app).
+  var CLAVE_AVISOS = 'BIA74Ln2dZcKdoJgAnX5WMwnZ2Y-Sh1qWqnj73C546AH-By89eNQSiZUZtbudJDs5DA4sd-hwag3qzc5Ajv1ntk';
+  var quiereAvisos = /[?&]avisos=1/.test(location.search);
+  var desdeInicio = quiereAvisos || /[?&]abrir=1/.test(location.search) ||
     (window.matchMedia && matchMedia('(display-mode: standalone)').matches) ||
     window.navigator.standalone === true;
-  // Desde el ícono: la app se muestra dentro de esta página, así arriba no
-  // aparece script.google.com. Si en 15 s no avisa que abrió, se ofrece abrirla aparte.
   // En iPhone/iPad, Safari no deja usar la sesión de Google dentro de otra
-  // página (sale error), así que allí se abre la app directamente.
+  // página, así que allí se abre la app directamente. En los demás, la app se
+  // muestra dentro de esta página (sin la barra de script.google.com).
   var esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (desdeInicio && esIOS) { location.replace(APP); desdeInicio = false; }
-  if (desdeInicio) document.documentElement.className = 'con-app';
-  function mostrarApp() {
-    var marco = document.getElementById('marco');
-    marco.src = APP;
+  var puedeAvisar = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && CLAVE_AVISOS !== 'PENDIENTE';
+  if (desdeInicio) document.documentElement.className = 'esperando';
+
+  var abierta = false;
+  function abrirApp(extra) {
+    if (abierta) return; abierta = true;
+    var url = APP + (extra || '');
+    if (esIOS) return location.replace(url);
+    document.documentElement.className = 'con-app';
+    mostrarApp(url);
+  }
+  function mostrarApp(url) {
+    document.getElementById('marco').src = url;
     var lista = false;
     window.addEventListener('message', function (e) {
       if (e.data === 'zona-lista' && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com$/.test(e.origin)) {
@@ -35,6 +46,51 @@
       }
     });
     setTimeout(function () { if (!lista) document.getElementById('respaldo').hidden = false; }, 15000);
+  }
+
+  /* ---- Avisos ---- */
+  function noQuiere() { try { return localStorage.getItem('zona-avisos-no') === '1'; } catch (e) { return false; } }
+  function claveEnBytes() {
+    var s = CLAVE_AVISOS.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var b = atob(s), r = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) r[i] = b.charCodeAt(i);
+    return r;
+  }
+  function suscribir(reg) {
+    return reg.pushManager.getSubscription().then(function (s) {
+      return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveEnBytes() });
+    });
+  }
+  // Los datos de avisos de este celular viajan a la app en el # de la dirección (no llegan a ningún servidor por el camino).
+  function conAvisos(sub, modo) {
+    var j = sub.toJSON();
+    return '#avisos=' + encodeURIComponent(JSON.stringify({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, modo: modo }));
+  }
+  function iniciar() {
+    if (!puedeAvisar) return abrirApp();
+    setTimeout(function () { abrirApp(); }, 6000);   // por si algo se queda pegado
+    navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      if (Notification.permission === 'granted') {
+        return suscribir(reg).then(function (s) { abrirApp(conAvisos(s, 'auto')); });
+      }
+      if (Notification.permission === 'default' && (quiereAvisos || !noQuiere())) return preguntar(reg);
+      abrirApp();
+    }).catch(function () { abrirApp(); });
+  }
+  function preguntar(reg) {
+    abierta = false;
+    document.documentElement.className = 'preguntando';
+    document.getElementById('si-avisos').onclick = function () {
+      this.disabled = true;
+      Notification.requestPermission().then(function (permiso) {
+        if (permiso !== 'granted') return abrirApp();
+        return suscribir(reg).then(function (s) { abrirApp(conAvisos(s, 'nuevo')); });
+      }).catch(function () { abrirApp(); });
+    };
+    document.getElementById('no-avisos').onclick = function () {
+      try { localStorage.setItem('zona-avisos-no', '1'); } catch (e) {}
+      abrirApp();
+    };
   }
 </script>
 <style>
@@ -54,6 +110,17 @@
   b{color:#17624f}
   [hidden]{display:none!important}
   #app{display:none}
+  #pregunta{display:none}
+  .esperando #inicio{display:none}
+  .preguntando #inicio{display:none}
+  .preguntando #pregunta{display:flex}
+  #pregunta{flex-direction:column;align-items:center;width:100%;max-width:420px}
+  #pregunta h1{margin:22px 0 12px}
+  #pregunta p{margin:0 0 28px;color:#52606d}
+  .campana{width:96px;height:96px;border-radius:50%;background:#e3f1ec;display:grid;place-items:center}
+  .campana svg{width:52px;height:52px;fill:none;stroke:#17624f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  button.abrir{border:0;font:inherit;font-size:24px;font-weight:600;cursor:pointer}
+  button.secundario{margin-top:14px;background:#fff;color:#17624f;border:2px solid #17624f;box-shadow:none}
   .con-app body{padding:0;display:block;background:#fff}
   .con-app #inicio{display:none}
   .con-app #app{display:block}
@@ -71,6 +138,13 @@
     <a class="abrir" href="https://script.google.com/macros/s/AKfycbyJTHTa3-PAO8x0OFgg-4j0DgmK2j2K3ew1xGu67CtnMOoj0DmDFe8oL5O_aDQnEXcu6Q/exec">Abrirla aquí</a>
   </div>
 </div>
+<div id="pregunta">
+  <div class="campana"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
+  <h1>¿Quieres avisos?</h1>
+  <p>Te avisaré de correos urgentes, antes de tus eventos y cada mañana con tu día.</p>
+  <button class="abrir" id="si-avisos">Activar avisos</button>
+  <button class="abrir secundario" id="no-avisos">Ahora no</button>
+</div>
 <div id="inicio">
   <img class="logo" src="icono-512.png" alt="">
   <h1>Zona de trabajo</h1>
@@ -86,6 +160,6 @@
     <p>En iPhone: botón <b>Compartir</b> y luego <b>Agregar a inicio</b>.</p>
   </section>
 </div>
-<script>if (desdeInicio) mostrarApp();</script>
+<script>if (desdeInicio) iniciar();</script>
 </body>
 </html>
