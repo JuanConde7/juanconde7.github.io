@@ -17,7 +17,20 @@
   var desdeInicio = /[?&]abrir=1/.test(location.search) ||
     (window.matchMedia && matchMedia('(display-mode: standalone)').matches) ||
     window.navigator.standalone === true;
-  if (desdeInicio) location.replace(APP);
+  // Desde el ícono: la app se muestra dentro de esta página, así arriba no
+  // aparece script.google.com. Si en 15 s no avisa que abrió, se ofrece abrirla aparte.
+  if (desdeInicio) document.documentElement.className = 'con-app';
+  function mostrarApp() {
+    var marco = document.getElementById('marco');
+    marco.src = APP;
+    var lista = false;
+    window.addEventListener('message', function (e) {
+      if (e.data === 'zona-lista' && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com$/.test(e.origin)) {
+        lista = true; document.getElementById('respaldo').hidden = true;
+      }
+    });
+    setTimeout(function () { if (!lista) document.getElementById('respaldo').hidden = false; }, 15000);
+  }
 </script>
 <style>
   *{box-sizing:border-box}
@@ -34,9 +47,26 @@
   .pasos li{margin:8px 0}
   .pasos p{margin:14px 0 0;font-size:17px;color:#52606d}
   b{color:#17624f}
+  [hidden]{display:none!important}
+  #app{display:none}
+  .con-app body{padding:0;display:block;background:#fff}
+  .con-app #inicio{display:none}
+  .con-app #app{display:block}
+  #marco{position:fixed;inset:0;width:100%;height:100%;border:0}
+  #respaldo{position:fixed;left:16px;right:16px;bottom:24px;background:#fff;border-radius:16px;padding:16px;
+            box-shadow:0 4px 20px rgba(0,0,0,.2);text-align:center}
+  #respaldo p{margin:0 0 12px}
 </style>
 </head>
 <body>
+<div id="app">
+  <iframe id="marco" title="Zona de trabajo" allow="microphone; clipboard-write"></iframe>
+  <div id="respaldo" hidden>
+    <p>¿No se ve la app?</p>
+    <a class="abrir" href="https://script.google.com/macros/s/AKfycbyJTHTa3-PAO8x0OFgg-4j0DgmK2j2K3ew1xGu67CtnMOoj0DmDFe8oL5O_aDQnEXcu6Q/exec">Abrirla aquí</a>
+  </div>
+</div>
+<div id="inicio">
   <img class="logo" src="icono-512.png" alt="">
   <h1>Zona de trabajo</h1>
   <a class="abrir" href="?abrir=1">Abrir la app</a>
@@ -50,5 +80,7 @@
     </ol>
     <p>En iPhone: botón <b>Compartir</b> y luego <b>Agregar a inicio</b>.</p>
   </section>
+</div>
+<script>if (desdeInicio) mostrarApp();</script>
 </body>
 </html>
